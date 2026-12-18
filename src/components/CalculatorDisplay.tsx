@@ -1,11 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { EvalResult } from '../utils/calculator';
 import { formatIndianCompact, formatINR, formatUSD } from '../utils/currency';
+import { calculateSalaryBreakdown, formatCompactINR } from '../utils/salary';
 
 interface CalculatorDisplayProps {
   expression: string;
   evalResult: EvalResult;
   rate: number;
+  salaryMode: boolean;
+  hoursPerWeek: number;
+  daysPerWeek: number;
   isTouch: boolean;
   osKeyboardEnabled: boolean;
   onToggleOsKeyboard: () => void;
@@ -16,7 +20,8 @@ interface CalculatorDisplayProps {
   inputRef: React.RefObject<HTMLInputElement | null>;
 }
 
-const QUICK_PRESETS = ['10', '50', '100', '500'];
+const STANDARD_PRESETS = ['10', '50', '100', '500'];
+const HOURLY_PRESETS = ['25', '40', '60', '100'];
 
 const CopyIcon = () => (
   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -35,6 +40,9 @@ export const CalculatorDisplay: React.FC<CalculatorDisplayProps> = ({
   expression,
   evalResult,
   rate,
+  salaryMode,
+  hoursPerWeek,
+  daysPerWeek,
   isTouch,
   osKeyboardEnabled,
   onToggleOsKeyboard,
@@ -53,14 +61,20 @@ export const CalculatorDisplay: React.FC<CalculatorDisplayProps> = ({
     };
   }, []);
 
-  const usdAmount = evalResult.value ?? 0;
-  const inrAmount = usdAmount * rate;
+  const usdValue = evalResult.value ?? 0;
+  const salary = salaryMode
+    ? calculateSalaryBreakdown(usdValue, hoursPerWeek, daysPerWeek, rate)
+    : null;
+
+  const usdDisplayAmount = salary ? salary.monthlyUsd : usdValue;
+  const inrAmount = salary ? salary.monthlyInr : usdValue * rate;
   const formattedInr = evalResult.error ? '—' : formatINR(inrAmount);
   const compactInr = evalResult.error ? null : formatIndianCompact(inrAmount);
+  const presets = salaryMode ? HOURLY_PRESETS : STANDARD_PRESETS;
 
   const handleCopy = async (target: 'inr' | 'usd') => {
     if (evalResult.value === null || evalResult.error) return;
-    const text = target === 'inr' ? inrAmount.toFixed(2) : usdAmount.toFixed(2);
+    const text = target === 'inr' ? inrAmount.toFixed(2) : usdDisplayAmount.toFixed(2);
     try {
       await navigator.clipboard.writeText(text);
       setCopiedTarget(target);
@@ -103,9 +117,9 @@ export const CalculatorDisplay: React.FC<CalculatorDisplayProps> = ({
       {/* USD Input */}
       <div className="pane pane-usd">
         <div className="pane-header">
-          <span className="currency-badge" aria-label="US Dollar">
+          <span className="currency-badge" aria-label={salaryMode ? 'US Dollar per hour' : 'US Dollar'}>
             <span className="code-dot" aria-hidden="true">$</span>
-            <span>USD</span>
+            <span>{salaryMode ? 'USD/hr' : 'USD'}</span>
           </span>
 
           <div className="pane-tools">
@@ -178,21 +192,28 @@ export const CalculatorDisplay: React.FC<CalculatorDisplayProps> = ({
         <div className="usd-subrow">
           {evalResult.error ? (
             <span className="eval-error" role="status">{evalResult.error}</span>
+          ) : salary && evalResult.value !== null ? (
+            <div className="eval-preview">
+              {evalResult.hasOperators && (
+                <span>{formatUSD(usdValue)}/hr ·</span>
+              )}
+              <span>{formatUSD(salary.weeklyUsd)}/wk · {formatUSD(salary.monthlyUsd)}/mo</span>
+            </div>
           ) : evalResult.hasOperators && evalResult.value !== null ? (
             <div className="eval-preview">
               <span className="eval-eq">=</span>
-              <span className="eval-amount">{formatUSD(usdAmount)}</span>
+              <span className="eval-amount">{formatUSD(usdValue)}</span>
             </div>
           ) : !expression ? (
             <div className="preset-row" aria-label="Quick amounts">
-              {QUICK_PRESETS.map((amt) => (
+              {presets.map((amt) => (
                 <button
                   key={amt}
                   type="button"
                   className="preset-chip"
                   onClick={() => onQuickPreset(amt)}
                 >
-                  ${amt}
+                  ${amt}{salaryMode ? '/h' : ''}
                 </button>
               ))}
             </div>
@@ -203,9 +224,9 @@ export const CalculatorDisplay: React.FC<CalculatorDisplayProps> = ({
       {/* INR Output */}
       <div className="pane pane-inr">
         <div className="pane-header">
-          <span className="currency-badge badge-inr" aria-label="Indian Rupee">
+          <span className="currency-badge badge-inr" aria-label={salaryMode ? 'Monthly Indian Rupee' : 'Indian Rupee'}>
             <span className="code-dot dot-in" aria-hidden="true">₹</span>
-            <span>INR</span>
+            <span>{salaryMode ? 'INR/mo' : 'INR'}</span>
           </span>
 
           <div className="pane-tools">
@@ -234,6 +255,16 @@ export const CalculatorDisplay: React.FC<CalculatorDisplayProps> = ({
             {formattedInr}
           </output>
         </button>
+
+        {salary && !evalResult.error && evalResult.value !== null && (
+          <div className="salary-micro-row" aria-label="Daily, weekly, and annual INR breakdown">
+            <span>{formatCompactINR(salary.dailyInr)}/d</span>
+            <span aria-hidden="true">·</span>
+            <span>{formatCompactINR(salary.weeklyInr)}/wk</span>
+            <span aria-hidden="true">·</span>
+            <span>{formatCompactINR(salary.annualInr)}/yr</span>
+          </div>
+        )}
       </div>
     </section>
   );

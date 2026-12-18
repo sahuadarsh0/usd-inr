@@ -13,9 +13,11 @@ interface TopRateBarProps {
   showInstallTrigger: boolean;
   historyCount: number;
   historyOpen: boolean;
+  salaryMode: boolean;
   onRefresh: () => void;
   onToggleTheme: () => void;
   onToggleHistory: () => void;
+  onToggleSalaryMode: () => void;
   onOpenInstall: () => void;
 }
 
@@ -29,9 +31,11 @@ export const TopRateBar: React.FC<TopRateBarProps> = ({
   showInstallTrigger,
   historyCount,
   historyOpen,
+  salaryMode,
   onRefresh,
   onToggleTheme,
   onToggleHistory,
+  onToggleSalaryMode,
   onOpenInstall,
 }) => {
   const isPhone = mobileOS === 'ios' || mobileOS === 'android';
@@ -84,6 +88,17 @@ export const TopRateBar: React.FC<TopRateBarProps> = ({
               </svg>
             </button>
           )}
+
+          <button
+            type="button"
+            className={`icon-btn top-icon-btn hourly-btn ${salaryMode ? 'active' : ''}`}
+            onClick={onToggleSalaryMode}
+            aria-label="Hourly to monthly salary calculator"
+            aria-pressed={salaryMode}
+            title="$/hr → Monthly INR"
+          >
+            <span className="hourly-glyph" aria-hidden="true">$/h</span>
+          </button>
 
           <button
             type="button"

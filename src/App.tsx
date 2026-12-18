@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalculatorDisplay } from './components/CalculatorDisplay';
 import { Keypad, type KeyAction } from './components/Keypad';
-import {
-  MobileInstallPrompt,
-  type BeforeInstallPromptEvent,
-} from './components/MobileInstallPrompt';
+import { MobileInstallPrompt, type BeforeInstallPromptEvent } from './components/MobileInstallPrompt';
 import { RecentTape, type HistoryEntry } from './components/RecentTape';
+import { SalarySelectorBar } from './components/SalarySelectorBar';
 import { TopRateBar } from './components/TopRateBar';
 import {
   evaluateExpression,
@@ -22,10 +20,29 @@ import {
   isStandalonePWA,
   isTouchDevice,
 } from './utils/platform';
+import { calculateSalaryBreakdown } from './utils/salary';
 
 const HISTORY_STORAGE_KEY = 'usdinr_history_v1';
 const THEME_STORAGE_KEY = 'usdinr_theme_v1';
 const INSTALL_DISMISSED_KEY = 'usdinr_install_dismissed_at';
+const SCHEDULE_STORAGE_KEY = 'usdinr_salary_schedule_v1';
+
+function loadSchedule(): { hoursPerWeek: number; daysPerWeek: number } {
+  try {
+    const raw = localStorage.getItem(SCHEDULE_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      const h = Number(parsed?.hoursPerWeek);
+      const d = Number(parsed?.daysPerWeek);
+      if (Number.isFinite(h) && h > 0 && h <= 168 && Number.isFinite(d) && d >= 1 && d <= 7) {
+        return { hoursPerWeek: h, daysPerWeek: d };
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return { hoursPerWeek: 40, daysPerWeek: 5 };
+}
 
 function getInitialTheme(): 'light' | 'dark' {
   try {
@@ -76,6 +93,8 @@ export function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(getInitialTheme);
   const [history, setHistory] = useState<HistoryEntry[]>(loadHistory);
   const [historyOpen, setHistoryOpen] = useState<boolean>(false);
+  const [salaryMode, setSalaryMode] = useState<boolean>(false);
+  const [schedule, setSchedule] = useState(loadSchedule);
   const [osKeyboardEnabled, setOsKeyboardEnabled] = useState<boolean>(false);
 
   // Mobile PWA detection & install prompt state
@@ -104,7 +123,7 @@ export function App() {
     }
   }, [theme]);
 
-  // Persist history
+  // Persist history & schedule
   useEffect(() => {
     try {
       localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(history));
@@ -112,6 +131,14 @@ export function App() {
       // ignore
     }
   }, [history]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SCHEDULE_STORAGE_KEY, JSON.stringify(schedule));
+    } catch {
+      // ignore
+    }
+  }, [schedule]);
 
   // Refresh live exchange rate
   const refreshRate = useCallback(async () => {
@@ -219,19 +246,31 @@ export function App() {
     if (evalResult.error || evalResult.value === null) return;
 
     const cleanNum = formatCalculatorNumber(evalResult.value);
-    const inr = evalResult.value * rateState.rate;
+    const salary = salaryMode
+      ? calculateSalaryBreakdown(
+          evalResult.value,
+          schedule.hoursPerWeek,
+          schedule.daysPerWeek,
+          rateState.rate
+        )
+      : null;
+
+    const usdTotal = salary ? salary.monthlyUsd : evalResult.value;
+    const inr = salary ? salary.monthlyInr : evalResult.value * rateState.rate;
+    const labelExpr = salary
+      ? `${expression || cleanNum}/h × ${schedule.hoursPerWeek}h/w`
+      : expression || cleanNum;
 
     const entry: HistoryEntry = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      expression: expression || cleanNum,
-      usd: evalResult.value,
+      expression: labelExpr,
+      usd: usdTotal,
       inr,
       rate: rateState.rate,
       timestamp: Date.now(),
     };
 
     setHistory((prev) => {
-      // Avoid duplicate consecutive identical commits
       if (prev[0] && prev[0].expression === entry.expression && Math.abs(prev[0].usd - entry.usd) < 1e-6) {
         return prev;
       }
@@ -239,7 +278,25 @@ export function App() {
     });
 
     setExpression(cleanNum);
-  }, [evalResult, expression, rateState.rate]);
+  }, [evalResult, expression, rateState.rate, salaryMode, schedule]);
+
+  const handleToggleSalaryMode = () => {
+    setSalaryMode((prev) => {
+      const next = !prev;
+      if (next && !expression) {
+        setExpression('40');
+      }
+      return next;
+    });
+  };
+
+  const handleChangeDays = (nextDays: number) => {
+    setSchedule((prev) => {
+      const hpd = prev.daysPerWeek > 0 ? prev.hoursPerWeek / prev.daysPerWeek : 8;
+      const scaledHours = Math.max(1, Math.min(168, Math.round(hpd * nextDays * 10) / 10));
+      return { hoursPerWeek: scaledHours, daysPerWeek: nextDays };
+    });
+  };
 
   const handleKeypadAction = useCallback(
     (action: KeyAction) => {
@@ -330,9 +387,11 @@ export function App() {
         showInstallTrigger={!installVisible}
         historyCount={history.length}
         historyOpen={historyOpen}
+        salaryMode={salaryMode}
         onRefresh={refreshRate}
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
         onToggleHistory={() => setHistoryOpen((v) => !v)}
+        onToggleSalaryMode={handleToggleSalaryMode}
         onOpenInstall={handleOpenInstall}
       />
 
@@ -346,10 +405,22 @@ export function App() {
           onInstalled={handleInstalled}
         />
 
+        {salaryMode && (
+          <SalarySelectorBar
+            hoursPerWeek={schedule.hoursPerWeek}
+            daysPerWeek={schedule.daysPerWeek}
+            onChangeHours={(h) => setSchedule((s) => ({ ...s, hoursPerWeek: h }))}
+            onChangeDays={handleChangeDays}
+          />
+        )}
+
         <CalculatorDisplay
           expression={expression}
           evalResult={evalResult}
           rate={rateState.rate}
+          salaryMode={salaryMode}
+          hoursPerWeek={schedule.hoursPerWeek}
+          daysPerWeek={schedule.daysPerWeek}
           isTouch={isTouch}
           osKeyboardEnabled={osKeyboardEnabled}
           onToggleOsKeyboard={() => setOsKeyboardEnabled((v) => !v)}
@@ -366,7 +437,16 @@ export function App() {
       <RecentTape
         open={historyOpen}
         entries={history}
-        onSelect={(entry) => setExpression(entry.expression)}
+        onSelect={(entry) => {
+          const hourlyMatch = entry.expression.match(/^([^/]+)\/h\s×/);
+          if (hourlyMatch) {
+            setSalaryMode(true);
+            setExpression(hourlyMatch[1]);
+          } else {
+            setSalaryMode(false);
+            setExpression(entry.expression);
+          }
+        }}
         onClearHistory={() => setHistory([])}
         onClose={() => setHistoryOpen(false)}
       />

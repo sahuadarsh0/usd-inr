@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { evaluateExpression, formatCalculatorNumber, sanitizeCalculatorInput } from './calculator';
 import { formatIndianCompact, formatINR, formatUSD } from './currency';
+import { calculateSalaryBreakdown, formatCompactINR } from './salary';
 
 describe('sanitizeCalculatorInput', () => {
   it('keeps digits, decimals, and arithmetic operators only', () => {
@@ -81,5 +82,23 @@ describe('INR & USD formatters', () => {
     expect(formatIndianCompact(99000)).toBeNull();
     expect(formatIndianCompact(125000)).toBe('₹1.25 Lakh');
     expect(formatIndianCompact(15000000)).toBe('₹1.50 Crore');
+  });
+});
+
+describe('hourly to monthly salary breakdown', () => {
+  it('computes $40/hr at 40h/wk and 5d/wk accurately', () => {
+    const res = calculateSalaryBreakdown(40, 40, 5, 92.94);
+    expect(res.weeklyUsd).toBe(1600);
+    expect(res.dailyUsd).toBe(320);
+    expect(res.hoursPerDay).toBe(8);
+    expect(res.monthlyUsd).toBeCloseTo(6933.3333, 3);
+    expect(res.monthlyInr).toBeCloseTo(6933.3333 * 92.94, 1);
+  });
+
+  it('formats compact INR units cleanly for breakdown micro-row', () => {
+    expect(formatCompactINR(29740)).toBe('₹29.7k');
+    expect(formatCompactINR(148704)).toBe('₹1.49L');
+    expect(formatCompactINR(7732608)).toBe('₹77.3L');
+    expect(formatCompactINR(12500000)).toBe('₹1.25Cr');
   });
 });
