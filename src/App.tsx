@@ -20,7 +20,12 @@ import {
   isStandalonePWA,
   isTouchDevice,
 } from './utils/platform';
-import { calculateSalaryBreakdown } from './utils/salary';
+import {
+  calculateSalaryBreakdown,
+  updateFromDailyHours,
+  updateFromDaysPerWeek,
+  updateFromWeeklyHours,
+} from './utils/salary';
 
 const HISTORY_STORAGE_KEY = 'usdinr_history_v1';
 const THEME_STORAGE_KEY = 'usdinr_theme_v1';
@@ -291,11 +296,7 @@ export function App() {
   };
 
   const handleChangeDays = (nextDays: number) => {
-    setSchedule((prev) => {
-      const hpd = prev.daysPerWeek > 0 ? prev.hoursPerWeek / prev.daysPerWeek : 8;
-      const scaledHours = Math.max(1, Math.min(168, Math.round(hpd * nextDays * 10) / 10));
-      return { hoursPerWeek: scaledHours, daysPerWeek: nextDays };
-    });
+    setSchedule((prev) => updateFromDaysPerWeek(prev, nextDays));
   };
 
   const handleKeypadAction = useCallback(
@@ -409,7 +410,8 @@ export function App() {
           <SalarySelectorBar
             hoursPerWeek={schedule.hoursPerWeek}
             daysPerWeek={schedule.daysPerWeek}
-            onChangeHours={(h) => setSchedule((s) => ({ ...s, hoursPerWeek: h }))}
+            onChangeHours={(h) => setSchedule((s) => updateFromWeeklyHours(s, h))}
+            onChangeDailyHours={(dh) => setSchedule((s) => updateFromDailyHours(s, dh))}
             onChangeDays={handleChangeDays}
           />
         )}

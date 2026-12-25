@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { EvalResult } from '../utils/calculator';
 import { formatIndianCompact, formatINR, formatUSD } from '../utils/currency';
 import { calculateSalaryBreakdown, formatCompactINR } from '../utils/salary';
+import { useAnimatedNumber } from '../utils/useAnimatedNumber';
 
 interface CalculatorDisplayProps {
   expression: string;
@@ -68,8 +69,16 @@ export const CalculatorDisplay: React.FC<CalculatorDisplayProps> = ({
 
   const usdDisplayAmount = salary ? salary.monthlyUsd : usdValue;
   const inrAmount = salary ? salary.monthlyInr : usdValue * rate;
-  const formattedInr = evalResult.error ? '—' : formatINR(inrAmount);
-  const compactInr = evalResult.error ? null : formatIndianCompact(inrAmount);
+
+  const animatedInr = useAnimatedNumber(evalResult.error ? 0 : inrAmount, 220);
+  const animatedWeeklyUsd = useAnimatedNumber(salary ? salary.weeklyUsd : 0, 200);
+  const animatedMonthlyUsd = useAnimatedNumber(salary ? salary.monthlyUsd : 0, 200);
+  const animatedDailyInr = useAnimatedNumber(salary ? salary.dailyInr : 0, 220);
+  const animatedWeeklyInr = useAnimatedNumber(salary ? salary.weeklyInr : 0, 220);
+  const animatedAnnualInr = useAnimatedNumber(salary ? salary.annualInr : 0, 220);
+
+  const formattedInr = evalResult.error ? '—' : formatINR(animatedInr);
+  const compactInr = evalResult.error ? null : formatIndianCompact(animatedInr);
   const presets = salaryMode ? HOURLY_PRESETS : STANDARD_PRESETS;
 
   const handleCopy = async (target: 'inr' | 'usd') => {
@@ -197,7 +206,7 @@ export const CalculatorDisplay: React.FC<CalculatorDisplayProps> = ({
               {evalResult.hasOperators && (
                 <span>{formatUSD(usdValue)}/hr ·</span>
               )}
-              <span>{formatUSD(salary.weeklyUsd)}/wk · {formatUSD(salary.monthlyUsd)}/mo</span>
+              <span>{formatUSD(animatedWeeklyUsd)}/wk · {formatUSD(animatedMonthlyUsd)}/mo</span>
             </div>
           ) : evalResult.hasOperators && evalResult.value !== null ? (
             <div className="eval-preview">
@@ -258,11 +267,11 @@ export const CalculatorDisplay: React.FC<CalculatorDisplayProps> = ({
 
         {salary && !evalResult.error && evalResult.value !== null && (
           <div className="salary-micro-row" aria-label="Daily, weekly, and annual INR breakdown">
-            <span>{formatCompactINR(salary.dailyInr)}/d</span>
+            <span>{formatCompactINR(animatedDailyInr)}/d</span>
             <span aria-hidden="true">·</span>
-            <span>{formatCompactINR(salary.weeklyInr)}/wk</span>
+            <span>{formatCompactINR(animatedWeeklyInr)}/wk</span>
             <span aria-hidden="true">·</span>
-            <span>{formatCompactINR(salary.annualInr)}/yr</span>
+            <span>{formatCompactINR(animatedAnnualInr)}/yr</span>
           </div>
         )}
       </div>

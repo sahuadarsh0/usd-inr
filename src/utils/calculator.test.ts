@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { evaluateExpression, formatCalculatorNumber, sanitizeCalculatorInput } from './calculator';
 import { formatIndianCompact, formatINR, formatUSD } from './currency';
-import { calculateSalaryBreakdown, formatCompactINR } from './salary';
+import {
+  calculateSalaryBreakdown,
+  formatCompactINR,
+  updateFromDailyHours,
+  updateFromDaysPerWeek,
+  updateFromWeeklyHours,
+} from './salary';
 
 describe('sanitizeCalculatorInput', () => {
   it('keeps digits, decimals, and arithmetic operators only', () => {
@@ -100,5 +106,13 @@ describe('hourly to monthly salary breakdown', () => {
     expect(formatCompactINR(148704)).toBe('₹1.49L');
     expect(formatCompactINR(7732608)).toBe('₹77.3L');
     expect(formatCompactINR(12500000)).toBe('₹1.25Cr');
+  });
+
+  it('couples weekly hours, daily hours, and days per week smoothly', () => {
+    const base = { hoursPerWeek: 40, daysPerWeek: 5 };
+    expect(updateFromDailyHours(base, 9)).toEqual({ hoursPerWeek: 45, daysPerWeek: 5 });
+    expect(updateFromDailyHours(base, 7.5)).toEqual({ hoursPerWeek: 37.5, daysPerWeek: 5 });
+    expect(updateFromDaysPerWeek(base, 6)).toEqual({ hoursPerWeek: 48, daysPerWeek: 6 });
+    expect(updateFromWeeklyHours(base, 35)).toEqual({ hoursPerWeek: 35, daysPerWeek: 5 });
   });
 });

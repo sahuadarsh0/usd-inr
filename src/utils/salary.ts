@@ -19,6 +19,46 @@ export interface SalaryBreakdown {
 export const WEEKS_PER_MONTH = 52 / 12; // 4.3333... standard annual-average monthly weeks
 export const WEEKS_PER_YEAR = 52;
 
+function roundOneDecimal(n: number): number {
+  return Math.round(n * 10) / 10;
+}
+
+export function updateFromWeeklyHours(
+  prev: SalarySchedule,
+  nextWeeklyHours: number
+): SalarySchedule {
+  const clampedHours = Math.max(0, Math.min(168, roundOneDecimal(nextWeeklyHours)));
+  return {
+    hoursPerWeek: clampedHours,
+    daysPerWeek: prev.daysPerWeek,
+  };
+}
+
+export function updateFromDailyHours(
+  prev: SalarySchedule,
+  nextDailyHours: number
+): SalarySchedule {
+  const clampedDaily = Math.max(0, Math.min(24, roundOneDecimal(nextDailyHours)));
+  const nextWeekly = Math.min(168, roundOneDecimal(clampedDaily * prev.daysPerWeek));
+  return {
+    hoursPerWeek: nextWeekly,
+    daysPerWeek: prev.daysPerWeek,
+  };
+}
+
+export function updateFromDaysPerWeek(
+  prev: SalarySchedule,
+  nextDays: number
+): SalarySchedule {
+  const clampedDays = Math.max(1, Math.min(7, Math.round(nextDays)));
+  const currentDaily = prev.daysPerWeek > 0 ? prev.hoursPerWeek / prev.daysPerWeek : 8;
+  const nextWeekly = Math.max(1, Math.min(168, roundOneDecimal(currentDaily * clampedDays)));
+  return {
+    hoursPerWeek: nextWeekly,
+    daysPerWeek: clampedDays,
+  };
+}
+
 export function calculateSalaryBreakdown(
   hourlyUsd: number,
   hoursPerWeek: number,
