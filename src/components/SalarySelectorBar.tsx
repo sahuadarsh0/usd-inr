@@ -44,6 +44,7 @@ const RepeatStepButton: React.FC<RepeatStepButtonProps> = ({
   const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     e.preventDefault();
+    e.stopPropagation();
     pointerActiveRef.current = true;
     stepRef.current();
     stop();
@@ -61,8 +62,8 @@ const RepeatStepButton: React.FC<RepeatStepButtonProps> = ({
     }, 340);
   };
 
-  const handleClick = () => {
-    // Keyboard / programmatic click fallback when pointerDown wasn't used
+  const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
     if (pointerActiveRef.current) {
       pointerActiveRef.current = false;
       return;
@@ -91,6 +92,162 @@ function formatCompactNum(val: number): string {
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
 
+interface ScrubCellProps {
+  value: number;
+  unitLabel: string;
+  title: string;
+  ariaLabel: string;
+  stepSize: number;
+  min: number;
+  max: number;
+  editable?: boolean;
+  onChange: (next: number) => void;
+  decreaseLabel: string;
+  increaseLabel: string;
+}
+
+const ScheduleCell: React.FC<ScrubCellProps> = ({
+  value,
+  unitLabel,
+  title,
+  ariaLabel,
+  stepSize,
+  min,
+  max,
+  editable = true,
+  onChange,
+  decreaseLabel,
+  increaseLabel,
+}) => {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [scrubbing, setScrubbing] = useState(false);
+  const scrubRef = useRef<{
+    active: boolean;
+    dragging: boolean;
+    startX: number;
+    startVal: number;
+  }>({ active: false, dragging: false, startX: 0, startVal: value });
+
+  const formatted = formatCompactNum(value);
+  const popKey = formatted;
+
+  const startEditing = () => {
+    if (!editable) return;
+    setEditing(true);
+    setDraft(formatted);
+  };
+
+  const handleDraftChange = (raw: string) => {
+    const cleaned = raw.replace(/[^0-9.]/g, '');
+    const parts = cleaned.split('.');
+    const normalized = parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : cleaned;
+    setDraft(normalized);
+
+    if (!normalized) return;
+    const parsed = Number(normalized);
+    if (Number.isFinite(parsed)) {
+      onChange(Math.min(max, Math.max(0, parsed)));
+    }
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (editing) return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    scrubRef.current = {
+      active: true,
+      dragging: false,
+      startX: e.clientX,
+      startVal: value,
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const s = scrubRef.current;
+    if (!s.active) return;
+    const dx = e.clientX - s.startX;
+    if (!s.dragging && Math.abs(dx) > 6) {
+      s.dragging = true;
+      setScrubbing(true);
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    }
+    if (s.dragging) {
+      const steps = Math.round(dx / 12);
+      const rawNext = s.startVal + steps * stepSize;
+      const clamped = Math.min(max, Math.max(min, Math.round(rawNext * 10) / 10));
+      if (clamped !== value) {
+        onChange(clamped);
+      }
+    }
+  };
+
+  const endScrub = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (scrubRef.current.dragging) {
+      e.preventDefault();
+      try {
+        e.currentTarget.releasePointerCapture?.(e.pointerId);
+      } catch {
+        // ignore
+      }
+    }
+    scrubRef.current.active = false;
+    scrubRef.current.dragging = false;
+    setScrubbing(false);
+  };
+
+  return (
+    <div
+      className={`sched-cell ${scrubbing ? 'scrubbing' : ''}`}
+      title={`${title} · tap or drag`}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={endScrub}
+      onPointerCancel={endScrub}
+    >
+      <div className="sched-row">
+        <RepeatStepButton
+          label="−"
+          ariaLabel={decreaseLabel}
+          onStep={() => onChange(Math.max(min, Math.round((value - stepSize) * 10) / 10))}
+        />
+
+        {editable ? (
+          <input
+            type="text"
+            inputMode="decimal"
+            pattern="[0-9.]*"
+            aria-label={ariaLabel}
+            className="sched-num-input"
+            data-pop={popKey}
+            value={editing ? draft : formatted}
+            onFocus={startEditing}
+            onChange={(e) => handleDraftChange(e.target.value)}
+            onBlur={() => setEditing(false)}
+          />
+        ) : (
+          <span
+            key={popKey}
+            className="sched-num-static"
+            aria-label={`${formatted} ${unitLabel}`}
+          >
+            {formatted}
+          </span>
+        )}
+
+        <RepeatStepButton
+          label="+"
+          ariaLabel={increaseLabel}
+          onStep={() => onChange(Math.min(max, Math.round((value + stepSize) * 10) / 10))}
+        />
+      </div>
+
+      <span className="sched-cell-unit" aria-hidden="true">
+        {unitLabel}
+      </span>
+    </div>
+  );
+};
+
 export const SalarySelectorBar: React.FC<SalarySelectorBarProps> = ({
   hoursPerWeek,
   daysPerWeek,
@@ -98,118 +255,49 @@ export const SalarySelectorBar: React.FC<SalarySelectorBarProps> = ({
   onChangeDailyHours,
   onChangeDays,
 }) => {
-  const [editingField, setEditingField] = useState<'weekly' | 'daily' | null>(null);
-  const [draft, setDraft] = useState<string>('');
-
   const hoursPerDay = daysPerWeek > 0 ? hoursPerWeek / daysPerWeek : 0;
-
-  const startEditing = (field: 'weekly' | 'daily', currentVal: number) => {
-    setEditingField(field);
-    setDraft(formatCompactNum(currentVal));
-  };
-
-  const handleDraftChange = (field: 'weekly' | 'daily', raw: string) => {
-    const cleaned = raw.replace(/[^0-9.]/g, '');
-    const parts = cleaned.split('.');
-    const normalized = parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : cleaned;
-    setDraft(normalized);
-
-    if (!normalized) return;
-    const val = Number(normalized);
-    if (Number.isFinite(val)) {
-      if (field === 'weekly') {
-        onChangeHours(Math.min(168, val));
-      } else {
-        onChangeDailyHours(Math.min(24, val));
-      }
-    }
-  };
-
-  const commitDraft = () => {
-    setEditingField(null);
-  };
-
-  const weeklyDisplay =
-    editingField === 'weekly' ? draft : formatCompactNum(hoursPerWeek);
-  const dailyDisplay =
-    editingField === 'daily' ? draft : formatCompactNum(hoursPerDay);
 
   return (
     <section className="salary-bar" aria-label="Weekly schedule">
-      {/* Hours per week */}
-      <div className="sched-group" title="Hours per week">
-        <RepeatStepButton
-          label="−"
-          ariaLabel="Decrease hours per week"
-          onStep={() => onChangeHours(Math.max(1, Math.round((hoursPerWeek - 1) * 10) / 10))}
-        />
-        <label className="sched-value-wrap">
-          <input
-            type="text"
-            inputMode="decimal"
-            pattern="[0-9.]*"
-            aria-label="Hours per week"
-            className="sched-input"
-            value={weeklyDisplay}
-            placeholder="40"
-            onFocus={() => startEditing('weekly', hoursPerWeek)}
-            onChange={(e) => handleDraftChange('weekly', e.target.value)}
-            onBlur={commitDraft}
-          />
-          <span className="sched-unit">h/w</span>
-        </label>
-        <RepeatStepButton
-          label="+"
-          ariaLabel="Increase hours per week"
-          onStep={() => onChangeHours(Math.min(168, Math.round((hoursPerWeek + 1) * 10) / 10))}
-        />
-      </div>
+      <ScheduleCell
+        value={hoursPerWeek}
+        unitLabel="h / wk"
+        title="Hours per week"
+        ariaLabel="Hours per week"
+        stepSize={1}
+        min={1}
+        max={168}
+        onChange={onChangeHours}
+        decreaseLabel="Decrease hours per week"
+        increaseLabel="Increase hours per week"
+      />
 
-      {/* Daily hours */}
-      <div className="sched-group sched-group-daily" title="Hours per day">
-        <RepeatStepButton
-          label="−"
-          ariaLabel="Decrease daily hours"
-          onStep={() => onChangeDailyHours(Math.max(0.5, Math.round((hoursPerDay - 0.5) * 10) / 10))}
-        />
-        <label className="sched-value-wrap">
-          <input
-            type="text"
-            inputMode="decimal"
-            pattern="[0-9.]*"
-            aria-label="Hours per day"
-            className="sched-input sched-input-sm"
-            value={dailyDisplay}
-            placeholder="8"
-            onFocus={() => startEditing('daily', hoursPerDay)}
-            onChange={(e) => handleDraftChange('daily', e.target.value)}
-            onBlur={commitDraft}
-          />
-          <span className="sched-unit">h/d</span>
-        </label>
-        <RepeatStepButton
-          label="+"
-          ariaLabel="Increase daily hours"
-          onStep={() => onChangeDailyHours(Math.min(24, Math.round((hoursPerDay + 0.5) * 10) / 10))}
-        />
-      </div>
+      <ScheduleCell
+        value={hoursPerDay}
+        unitLabel="h / day"
+        title="Hours per day"
+        ariaLabel="Hours per day"
+        stepSize={0.5}
+        min={0.5}
+        max={24}
+        onChange={onChangeDailyHours}
+        decreaseLabel="Decrease daily hours"
+        increaseLabel="Increase daily hours"
+      />
 
-      {/* Days per week */}
-      <div className="sched-group" title="Workdays per week">
-        <RepeatStepButton
-          label="−"
-          ariaLabel="Decrease days per week"
-          onStep={() => onChangeDays(Math.max(1, daysPerWeek - 1))}
-        />
-        <span className="sched-days-readout" aria-label={`${daysPerWeek} days per week`}>
-          {daysPerWeek}<span className="sched-unit">d/w</span>
-        </span>
-        <RepeatStepButton
-          label="+"
-          ariaLabel="Increase days per week"
-          onStep={() => onChangeDays(Math.min(7, daysPerWeek + 1))}
-        />
-      </div>
+      <ScheduleCell
+        value={daysPerWeek}
+        unitLabel="d / wk"
+        title="Workdays per week"
+        ariaLabel="Days per week"
+        stepSize={1}
+        min={1}
+        max={7}
+        editable={false}
+        onChange={onChangeDays}
+        decreaseLabel="Decrease days per week"
+        increaseLabel="Increase days per week"
+      />
     </section>
   );
 };
